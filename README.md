@@ -1,6 +1,6 @@
 # きふわらべ麻雀ベークライト / KifuwarabeMahjongBakelite
 
-C# / .NET 10 の四人麻雀思考エンジンです。[OasisMahjong](https://github.com/muzudho/OasisMahjong) が卓と山を管理します。東一局、和了勝負の入門ルール。採用役、鳴き、フリテンなどは対局室のREADMEを参照してください。カンや点数計算には対応していません。
+C# / .NET 10 の四人麻雀思考エンジンです。[OasisMahjong](https://github.com/muzudho/OasisMahjong) が卓と山を管理します。東一局、各家25,000点持ち。採用役、鳴き、フリテンなどは対局室のREADMEを参照してください。Hand.Evaluate は末尾を和了牌として各分解を採点し、Table が親子の支払い・供託・流局の精算を管理します。カンは未対応です。
 
 ```powershell
 dotnet run -c Release -- --self-test
@@ -11,7 +11,7 @@ dotnet run -c Release
 
 標準入出力を使い、UTF-8で１行１命令。成功は「= 」、エラーは「? 」で始まり空行で区切ります。name、version、known_command mahjong-gtp-v1、get_options、setoption RandomOnly true、setoption Seed 42、clear_board、quit に対応。Seed は同点時の選択用で -1 は自動です。配牌の乱数は別です。
 
-genmove の後ろに１行のJSON（View、camelCase）を送ると、選んだ合法手（Move）をJSONで返します。seat は東南西北の順に0から3。hand は自分の手牌だけで自摸牌は末尾。open と rivers は全席の公開面子と河。remaining は残りツモ数。from は通常 -1、応答時は捨てた席で offered が対象牌。drew は自摸直後か。legal は卓が検証した自席の合法手です。動作例は次の通り。
+genmove の後ろに１行のJSON（View、camelCase）を送ると、選んだ合法手（Move）をJSONで返します。seat は東南西北の順に0から3。hand は自分の手牌だけで自摸牌は末尾。open と rivers は全席の公開面子と河。doraIndicator は公開ドラ表示牌。remaining は残りツモ数。from は通常 -1、応答時は捨てた席で offered が対象牌。drew は自摸直後か。legal は卓が検証した自席の合法手です。動作例は次の通り。
 
 ```text
 genmove {"seat":0,"hand":[0,1,2,4,5,6,10,11,12,23,24,25,29,29],"open":[[],[],[],[]],"rivers":[[],[],[],[]],"remaining":69,"from":-1,"offered":-1,"drew":true,"legal":[{"kind":"tsumo","tile":29},{"kind":"discard","tile":29}]}

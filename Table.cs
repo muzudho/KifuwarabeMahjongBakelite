@@ -6,7 +6,7 @@ namespace Bakelite;
 public record Move(string Kind, int Tile = -1);
 public record Discard(int Tile, bool Ready, bool Claimed = false);
 public record View(int Seat, int[] Hand, Group[][] Open, Discard[][] Rivers, int Remaining,
-    int From, int Offered, bool Drew, Move[] Legal);
+    int From, int Offered, bool Drew, Move[] Legal, int DoraIndicator = -1);
 
 public sealed class Table
 {
@@ -25,7 +25,47 @@ public sealed class Table
     public int Offered => From < 0 ? -1 : Rivers[From][^1].Tile;
     public bool Drew { get; private set; }
     public string? Result { get; private set; }
-    public string? Yaku { get; private set; }
+    public const int StartingPoints = 25000;
+    public int DoraIndicator { get; }
+    readonly int hiddenIndicator;
+    public int? UraIndicator => Winner >= 0 && Ready(Winner) ? hiddenIndicator : null;
+    public Score? Score { get; private set; }
+    public string? Yaku => Score?.Yaku;
+    public int[] Transfers { get; } = new int[4];
+    public bool[]? Tenpai { get; private set; }
+
+    // 宣言牌で放銃した場合はリーチ不成立。流局の供託は卓上に残す。
+    bool Deposited(int s) => Ready(s) && !(Winner >= 0 && From == s && Rivers[s][^1].Ready);
+    public int Pot => Winner >= 0 ? 0 : Deposits;
+    public int Deposits => Enumerable.Range(0,4).Count(Deposited) * 1000;
+    public int Points(int s) => StartingPoints + Transfers[s] - (Deposited(s) ? 1000 : 0)
+        + (s == Winner ? Deposits : 0);
+
+    void SettleWin()
+    {
+        var score = Score ?? throw new InvalidOperationException("和了点がありません");
+        for (int s = 0; s < 4; s++)
+        {
+            if (s == Winner) continue;
+            int payment = From < 0 ? (s == 0 ? score.DealerPays : score.ChildPays)
+                : s == From ? score.Ron : 0;
+            Transfers[s] -= payment;
+            Transfers[Winner] += payment;
+        }
+    }
+
+    void SettleDraw()
+    {
+        Tenpai = Enumerable.Range(0,4).Select(s =>
+        {
+            int[] counts = Tile.Count(hands[s].Concat(Open[s].SelectMany(g => g.Tiles)));
+            return Hand.Waits(hands[s].ToArray(), Open[s].Count).Any(t => counts[t] < 4);
+        }).ToArray();
+        int count = Tenpai.Count(t => t);
+        if (count is 0 or 4) return;
+        for (int s = 0; s < 4; s++)
+            Transfers[s] = Tenpai[s] ? 3000 / count : -3000 / (4 - count);
+    }
     public int LastDiscarder { get; private set; } = -1;
     public int[] HandOf(int seat) => hands[seat].Order().ToArray();
     public int Winner { get; private set; } = -1;
@@ -48,19 +88,24 @@ public sealed class Table
     {
         if (tiles.Length != 136 || tiles.Any(i => i is < 0 or >= 34) || Tile.Count(tiles).Any(n => n != 4))
             throw new ArgumentException("Invalid wall");
+        // 王牌の末尾４枚を嶺上牌用に空け、３段目の表裏を使う。
+        DoraIndicator = tiles[^6];
+        hiddenIndicator = tiles[^5];
         wall = new Queue<int>(tiles.Take(122));
         for (int i = 0; i < 52; i++) hands[i%4].Add(wall.Dequeue());
         Draw(0);
     }
 
     public View Observe() => new(Seat, hands[Seat].ToArray(), Open.Select(o => o.ToArray()).ToArray(),
-        Rivers.Select(r => r.ToArray()).ToArray(), Remaining, From, Offered, Drew, Legal.ToArray());
+        Rivers.Select(r => r.ToArray()).ToArray(), Remaining, From, Offered, Drew, Legal.ToArray(), DoraIndicator);
 
     void Draw(int seat)
     {
         From = -1;
         if (wall.Count == 0)
         {
+            Score = null;
+            SettleDraw();
             Result = "流局";
             Legal = [];
             return;
@@ -77,7 +122,7 @@ public sealed class Table
         Drew = drew;
         var hand = hands[seat];
         var moves = new List<Move>();
-        Yaku = drew ? Hand.Win(hand.ToArray(), Open[seat].ToArray(), seat, Ready(seat), true, Remaining == 0) : null;
+        Score = drew ? Hand.Evaluate(hand.ToArray(), Open[seat].ToArray(), seat, Ready(seat), true, Remaining == 0, DoraIndicator, hiddenIndicator) : null;
         if (Yaku != null) moves.Add(new("tsumo", hand[^1]));
         if (Ready(seat))
         {
@@ -105,6 +150,7 @@ public sealed class Table
         if (move.Kind is "ron" or "tsumo")
         {
             Winner = Seat;
+            SettleWin();
             if (From >= 0) hands[Seat].Add(Offered);
             Result = From < 0 ? "ツモ" : "ロン";
             Legal = [];
@@ -175,8 +221,8 @@ public sealed class Table
             {
                 Seat = s;
                 Legal = [..replies[s], new("pass")];
-                Yaku = Legal.Any(m => m.Kind == "ron")
-                    ? Hand.Win([..hands[s], Offered], Open[s].ToArray(), s, Ready(s), false, Remaining == 0) : null;
+                Score = Legal.Any(m => m.Kind == "ron")
+                    ? Hand.Evaluate([..hands[s], Offered], Open[s].ToArray(), s, Ready(s), false, Remaining == 0, DoraIndicator, hiddenIndicator) : null;
                 return;
             }
             if (claims[s] is { } request && (caller < 0 || request.Kind == "pon")) caller = s;
