@@ -8,7 +8,7 @@ public record Score(Award[] Awards, int Fu, int Han, int Yakuman, string Limit,
     public string Yaku => string.Join("・", Awards.Select(a => a.Name));
 
     // 支払いは各家ごとに100点単位で切り上げる。東家のツモでは子３人が同額を払う。
-    internal static Score Calculate(Award[] awards, int fu, bool dealer, bool draw)
+    internal static Score Calculate(Award[] awards, int fu, bool dealer, bool draw, int honba = 0)
     {
         int han = awards.Sum(a => a.Han);
         int yakuman = awards.Count(a => a.Han == 0);
@@ -21,7 +21,7 @@ public record Score(Award[] Awards, int Fu, int Han, int Yakuman, string Limit,
         {
             8000 => "数え役満", 6000 => "三倍満", 4000 => "倍満", 3000 => "跳満", 2000 => "満貫", _ => ""
         };
-        int Pay(int factor) => (basic * factor + 99) / 100 * 100;
+        int Pay(int factor) => (basic * factor + 99) / 100 * 100 + honba * (draw ? 100 : 300);
         return new(awards, yakuman > 0 ? 0 : fu, han, yakuman, limit,
             draw ? 0 : Pay(dealer ? 6 : 4), draw && !dealer ? Pay(2) : 0, draw ? Pay(dealer ? 2 : 1) : 0);
     }
@@ -34,20 +34,30 @@ public static partial class Hand
 
     // 末尾が和了牌。七対子と通常形、同じ牌を使う複数の待ちをすべて比較する。
     public static Score? Evaluate(int[] tiles, Group[] open, int seat, bool ready, bool draw, bool last,
-        int indicator = -1, int hidden = -1)
+        int indicator = -1, int hidden = -1, int round = 0, int honba = 0,
+        bool ippatsu = false, bool rinshan = false, bool chankan = false,
+        int[]? indicators = null, int[]? ura = null)
     {
-        bool closed = open.Length == 0;
+        bool closed = open.All(g => g.Concealed);
+        int kans = open.Count(g => g.Kan);
         if (tiles.Length != 14 - 3 * open.Length || (ready && !closed)) return null;
         int[] c = Tile.Count(tiles);
         if (!Complete(c, open.Length)) return null;
-        var all = tiles.Concat(open.SelectMany(g => g.Tiles)).ToArray();
+        var physical = tiles.Concat(open.SelectMany(g => g.Tiles)).ToArray();
+        int red = physical.Count(t => t >= 34);
+        var all = physical.Select(Tile.Base).ToArray();
         if (Tile.Count(all).Any(n => n > 4)) return null;
-        if (closed && Orphans(c)) return Score.Calculate([new("国士無双",0)],0,seat == 0,draw);
+        if (open.Length == 0 && Orphans(c)) return Score.Calculate([new("国士無双",0)],0,seat == 0,draw,honba);
 
         var common = new List<Award>();
         if (ready) common.Add(new("リーチ",1));
         if (draw && closed) common.Add(new("門前清自摸和",1));
-        if (last) common.Add(new(draw ? "海底摸月" : "河底撈魚",1));
+        if (ippatsu && ready) common.Add(new("一発",1));
+        if (draw && rinshan) common.Add(new("嶺上開花",1));
+        if (!draw && chankan) common.Add(new("槍槓",1));
+        if (kans == 3) common.Add(new("三槓子",2));
+        if (kans == 4) common.Add(new("四槓子",0));
+        if (last && !rinshan && !chankan) common.Add(new(draw ? "海底摸月" : "河底撈魚",1));
         if (all.All(t => !Tile.Outside(t))) common.Add(new("断么九",1));
         bool honors = all.Any(t => t >= 27);
         if (all.All(Tile.Outside))
@@ -67,22 +77,22 @@ public static partial class Hand
             if (awards.Any(a => a.Han == 0)) awards.RemoveAll(a => a.Han > 0);
             else
             {
-                AddBonus("ドラ", indicator);
-                if (ready) AddBonus("裏ドラ", hidden);
+                AddBonus("ドラ", indicators ?? [indicator]);
+                if (red > 0) awards.Add(new("赤ドラ",red));
+                if (ready) AddBonus("裏ドラ", ura ?? [hidden]);
             }
-            void AddBonus(string name, int marker)
+            void AddBonus(string name, int[] markers)
             {
-                if (marker < 0) return;
-                int copies = all.Count(t => t == Tile.Next(marker));
+                int copies = markers.Where(m => m >= 0).Sum(m => all.Count(t => t == Tile.Next(Tile.Base(m))));
                 if (copies > 0) awards.Add(new(name,copies));
             }
-            var score = Score.Calculate(awards.ToArray(),fu,seat == 0,draw);
+            var score = Score.Calculate(awards.ToArray(),fu,seat == 0,draw,honba);
             if (best == null || (score.Points,score.Yakuman,score.Han,score.Fu)
                 .CompareTo((best.Points,best.Yakuman,best.Han,best.Fu)) > 0) best = score;
         }
 
-        if (closed && Pairs(c)) Consider([..common, new("七対子",2)],25);
-        int win = tiles[^1];
+        if (open.Length == 0 && Pairs(c)) Consider([..common, new("七対子",2)],25);
+        int win = Tile.Base(tiles[^1]);
         for (int pair = 0; pair < 34; pair++)
         {
             if (c[pair] < 2) continue;
@@ -104,7 +114,7 @@ public static partial class Hand
                 if (runs.Any(i => i % 9 == 0 && runs.Contains(i+3) && runs.Contains(i+6))) tags.Add(new("一気通貫",closed ? 2 : 1));
                 if (runs.Any(i => i < 9 && runs.Contains(i+9) && runs.Contains(i+18))) tags.Add(new("三色同順",closed ? 2 : 1));
                 if (triples.Any(i => i < 9 && triples.Contains(i+9) && triples.Contains(i+18))) tags.Add(new("三色同刻",2));
-                if (triples.Contains(27)) tags.Add(new("場風 東",1));
+                if (triples.Contains(27+round)) tags.Add(new("場風 " + Tile.Name(27+round),1));
                 if (triples.Contains(27+seat)) tags.Add(new("自風 " + Tile.Name(27+seat),1));
                 foreach (int i in triples.Where(i => i >= 31)) tags.Add(new("役牌 " + Tile.Name(i),1));
                 int dragons = triples.Count(i => i >= 31);
@@ -114,8 +124,8 @@ public static partial class Hand
                 if (winds == 4) tags.Add(new("大四喜",0));
                 if (winds == 3 && pair is >= 27 and <= 30) tags.Add(new("小四喜",0));
 
-                // 東場の連風牌は場風・自風にそれぞれ２符。ロンで完成した刻子は明刻。
-                int pairFu = (pair == 27 ? 2 : 0) + (pair == seat + 27 ? 2 : 0) + (pair >= 31 ? 2 : 0);
+                // 連風牌は場風・自風にそれぞれ２符。ロンで完成した刻子は明刻。
+                int pairFu = (pair == 27 + round ? 2 : 0) + (pair == seat + 27 ? 2 : 0) + (pair >= 31 ? 2 : 0);
                 for (int index = -1; index < groups.Length; index++)
                 {
                     Group? target = index < 0 ? null : groups[index];
@@ -128,9 +138,9 @@ public static partial class Hand
                     for (int i = 0; i < sets.Length; i++)
                     {
                         if (!sets[i].Triplet) continue;
-                        bool hiddenSet = i < groups.Length && (draw || index != i);
+                        bool hiddenSet = sets[i].Concealed || (i < groups.Length && (draw || index != i));
                         if (hiddenSet) concealed++;
-                        fu += (hiddenSet ? 4 : 2) * (Tile.Outside(sets[i].Start) ? 2 : 1);
+                        fu += (sets[i].Kan ? 4 : 1) * (hiddenSet ? 4 : 2) * (Tile.Outside(sets[i].Start) ? 2 : 1);
                     }
                     var awards = new List<Award>(tags);
                     if (concealed >= 3) awards.Add(new(concealed == 4 ? "四暗刻" : "三暗刻",concealed == 4 ? 0 : 2));

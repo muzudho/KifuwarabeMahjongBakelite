@@ -4,33 +4,35 @@ public static class Strategy
 {
     public static Move Choose(View v, Random random, bool randomOnly = false)
     {
-        if (v.Legal.Length == 0 || v.Seat is < 0 or > 3 || v.Hand.Length > 14 || v.Hand.Any(t => t is < 0 or > 33))
+        if (v.Legal.Length == 0 || v.Seat is < 0 or > 3 || v.Hand.Length > 14 || v.Hand.Any(t => t is < 0 or > 36))
             throw new ArgumentException("Invalid view");
         if (v.Legal.FirstOrDefault(m => m.Kind is "ron" or "tsumo") is { } win) return win;
         if (randomOnly) return v.Legal[random.Next(v.Legal.Length)];
         if (v.From >= 0)
         {
             // A very small call policy: open only for a secured value triplet.
-            return v.Legal.FirstOrDefault(m => m.Kind == "pon" && (m.Tile >= 31 || m.Tile == 27 || m.Tile == 27 + v.Seat))
+            int t = Tile.Base(v.Offered);
+            return v.Legal.FirstOrDefault(m => m.Kind is "pon" or "daiminkan" && (t >= 31 || t == 27 + v.RoundWind || t == 27 + v.Seat))
                 ?? v.Legal.First(m => m.Kind == "pass");
         }
         if (v.Legal.Length == 1) return v.Legal[0];
+        if (v.Legal.FirstOrDefault(m => m.Kind is "ankan" or "kakan") is { } kan) return kan;
         int[] count = Tile.Count(v.Hand);
         int[] visible = Tile.Count(v.Hand.Concat(v.Rivers.SelectMany(r => r).Where(d => !d.Claimed).Select(d => d.Tile))
             .Concat(v.Open.SelectMany(gs => gs).SelectMany(g => g.Tiles)));
         double Score(Move m)
         {
-            int t = m.Tile;
+            int t = Tile.Base(m.Tile);
             count[t]--;
-            double score = Shape(count);
+            double score = Shape(count) - (m.Tile >= 34 ? 6 : 0);
             if (m.Kind == "riichi")
             {
                 var list = new List<int>(v.Hand);
-                list.Remove(t);
-                score += 1000 + Hand.Waits(list.ToArray(),0).Sum(i => Math.Max(0,4-visible[i])) * 5;
+                list.Remove(m.Tile);
+                score += 1000 + Hand.Waits(list.ToArray(),v.Open[v.Seat].Length).Sum(i => Math.Max(0,4-visible[i])) * 5;
             }
             for (int s = 0; s < 4; s++)
-                if (s != v.Seat && v.Rivers[s].Any(d => d.Ready) && v.Rivers[s].Any(d => d.Tile == t)) score += 13;
+                if (s != v.Seat && v.Rivers[s].Any(d => d.Ready) && v.Rivers[s].Any(d => Tile.Base(d.Tile) == t)) score += 13;
             count[t]++;
             return score;
         }

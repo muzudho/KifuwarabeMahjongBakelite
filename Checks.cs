@@ -86,9 +86,130 @@ static class Checks
         }
     }
 
+    static void CheckRounds()
+    {
+        int[] points = [25000,26000,23000,26000];
+        var east = Round.First(MatchLength.East);
+        var repeat = east.Advance(0,false,false,0,points)!;
+        Verify(repeat.Number == 0 && repeat.Honba == 1 && repeat.Initial.SequenceEqual(points),"親和了");
+        var rotate = repeat.Advance(2,false,false,0,points)!;
+        Verify(rotate.Number == 1 && rotate.Honba == 0 && rotate.Player(0) == 1 &&
+            rotate.Initial.SequenceEqual([26000,23000,26000,25000]),"親交代");
+        var last = east with { Number=3 };
+        Verify(last.Advance(-1,true,false,1000,points) is { Number:3, Honba:1, Sticks:1000 },"親聴牌連荘");
+        Verify(last.Advance(-1,false,true,1000,points) is { Number:3, Honba:1 },"途中流局");
+        Verify(last.Advance(1,false,false,0,points) == null,"東風戦終了");
+        var south = (last with { Length=MatchLength.Half }).Advance(-1,false,false,2000,points)!;
+        Verify(south is { Prevailing:1, Number:4, Honba:1, Sticks:2000, Dealer:0 },"南入");
+        Verify((south with { Number=7 }).Advance(-1,false,false,0,points) == null,"南４局終了");
+        Verify(east.Advance(0,false,false,0,[-100,20100,40000,40000]) == null,"飛び");
+        Verify(last.Ranking([25000,25000,25000,25000]).SequenceEqual([1,2,3,0]),"同点起家優先");
+        Verify(Score.Calculate([new("試験",1)],30,false,false,2).Ron == 1600,"２本場ロン");
+        Verify(Score.Calculate([new("試験",1)],30,false,true,2) is { DealerPays:700, ChildPays:500 },"２本場ツモ");
+        var wind = Hand.Evaluate([28,28,28,0,1,2,12,13,14,22,23,24,33,33],[],1,false,false,false,round:1);
+        Verify(wind is { Han:2 } && wind.Yaku.Contains("場風 南"),"南場の自風南");
+    }
+
+    static Table AddedKan()
+    {
+        // 西は四萬・六萬の嵌張。最初の五萬では役なし、南の加槓なら槍槓が付く。
+        int[][] deal = [
+            [6,7,8,12,13,14,15,16,17,18,19,20,29],
+            [4,4,0,1,2,9,10,11,21,22,23,28,30],
+            [3,5,0,1,2,12,13,14,19,20,21,27,27],
+            [31,31,32,32,33,33,6,8,10,15,18,24,26]
+        ];
+        var tiles = new List<int>();
+        for (int i = 0; i < 13; i++)
+            foreach (var seat in deal) tiles.Add(seat[i]);
+        tiles.AddRange([4,25,26,29,34]);
+        int[] counts = Tile.Count(tiles);
+        for (int i = 0; i < 34; i++) tiles.AddRange(Enumerable.Repeat(i,4-counts[i]));
+        var game = new Table(tiles.ToArray());
+        void PassAll()
+        {
+            while (game.From >= 0) game.Play(new("pass"));
+        }
+        game.Play(new("discard",4));
+        game.Play(new("pon",4));
+        PassAll();
+        game.Play(new("discard",30));
+        PassAll();
+        foreach (int tile in new[] {25,26,29})
+        {
+            game.Play(new("discard",tile));
+            PassAll();
+        }
+        game.Play(new("kakan",34));
+        Verify(game.Seat == 2 && game.Legal.Contains(new("ron",34)) && game.Indicators.Length == 1,"加槓の応答");
+        return game;
+    }
+
+    static void CheckKans()
+    {
+        int[] east = [31,31,31,0,1,2,9,10,11,21,22,23,28];
+        int[] south = [3,4,6,7,8,13,14,15,18,20,24,25,27];
+        var tiles = Wall(east,south,31);
+        int index = Array.IndexOf(tiles,28,53);
+        (tiles[index],tiles[^1]) = (tiles[^1],tiles[index]);
+        var game = new Table(tiles);
+        game.Play(new("ankan",31));
+        while (game.From >= 0) game.Play(new("pass"));
+        Verify(game.Seat == 0 && game.Drew && game.Open[0].Single() is { Concealed:true, Kan:true } &&
+            game.Indicators.Length == 2 && game.Remaining == 68, "暗槓と王牌");
+        game.Play(new("tsumo",28));
+        Verify(game.Yaku!.Contains("嶺上開花") && game.Yaku.Contains("門前") && game.Score!.Fu == 60,"暗槓32符・嶺上開花");
+
+        var big = new Table(Wall(south,east,31));
+        big.Play(new("discard",31));
+        big.Play(new("daiminkan",31));
+        while (big.From >= 0) big.Play(new("pass"));
+        Verify(big.Open[1].Single() is { Kan:true, Concealed:false } && big.Rivers[0][0].Claimed &&
+            big.HandOf(1).Length == 11 && big.Remaining == 68,"大明槓");
+
+        // 東の配牌は東南西の暗槓３組と北１枚。親の第一自摸・嶺上２枚も北に固定。
+        int[] four = Enumerable.Repeat(-1,136).ToArray();
+        for (int i=0; i<13; i++) four[4*i] = 27+i/4;
+        four[52] = four[^1] = four[^2] = 30;
+        var pool = new Queue<int>(Enumerable.Range(0,136).Select(t => t/4).Where(t => t < 27 || t > 30));
+        for (int i=0; i<four.Length; i++)
+            if (four[i] == -1) four[i] = pool.Dequeue();
+        var solo = new Table(four);
+        for (int kind=27; kind<=30; kind++)
+        {
+            solo.Play(new("ankan",kind));
+            while (solo.From >= 0) solo.Play(new("pass"));
+        }
+        Verify(solo.Indicators.Length == 5 && solo.Remaining == 65 && solo.Seat == 0 &&
+            solo.Legal.All(m => m.Kind != "ankan"),"嶺上牌４枚・表示牌５枚");
+        solo.Play(new("discard",solo.Observe().Hand[^1]));
+        while (solo.From >= 0 && solo.Result == null) solo.Play(new("pass"));
+        Verify(solo.Result == null && solo.Seat == 1,"一人の四槓は続行");
+
+        var robbed = AddedKan();
+        robbed.Play(new("ron",34));
+        Verify(robbed.Yaku == "槍槓・赤ドラ" && robbed.KanCount == 0 && !robbed.Open[1][0].Kan &&
+            robbed.From == 1 && robbed.WinningHand.Contains(34),"槍槓ならポンのまま");
+        var added = AddedKan();
+        while (added.From >= 0) added.Play(new("pass"));
+        Verify(added.Seat == 1 && added.KanCount == 1 && added.Open[1].Single() is { Red:true, Kan:true }
+            && added.Open[1][0].Tiles.Length == 4,"赤の加槓確定");
+
+        int[] baseHand = [0,1,2,3,34,5,10,11,12,22,23,24,27,27];
+        var red = Hand.Evaluate(baseHand,[],1,true,false,false,ippatsu:true,indicators:[3,3]);
+        Verify(red is { Han:5 } && red.Yaku.Contains("赤ドラ") && red.Yaku.Contains("一発"),"赤五・重複ドラ・一発");
+        Verify(Hand.Evaluate(baseHand,[],1,false,false,false,ippatsu:true) == null,"赤だけは役なし");
+        Verify(Hand.Evaluate(baseHand,[],1,false,false,false,chankan:true)?.Yaku == "槍槓・赤ドラ","槍槓で和了");
+        Verify(Hand.Waits(baseHand[..^1],0).SequenceEqual([27]),"赤五を含む待ち");
+        Verify(Hand.CanQuad([..east,31],0),"待ちを変えない暗槓");
+        Verify(!Hand.CanQuad([..east,28],0),"リーチ後の送り槓禁止");
+    }
+
     public static void Run()
     {
         CheckScoring();
+        CheckRounds();
+        CheckKans();
         CheckDraws();
         int[] hand = [0,1,2,3,4,5,10,11,12,22,23,24,27];
         Verify(Hand.Win([..hand,27], [],0,false,true,false) != null, "tsumo");
@@ -121,6 +242,7 @@ static class Checks
         sticks.Play(new("discard",27));
         while (sticks.Seat != 0) sticks.Play(new("pass"));
         sticks.Play(new("ron",27));
+        Verify(sticks.Yaku!.Contains("一発"),"一発ロン");
         Verify(sticks.Deposits == 1000 && sticks.Pot == 0 && sticks.Points(0) == 25000 + sticks.Score!.Ron, "供託の回収");
         var ready = new Table(Wall(hand,south,32));
         ready.Play(new("riichi",32));
@@ -141,15 +263,18 @@ static class Checks
         Verify(!call.Legal.Any(m => m.Tile is 2 or 5 || m.Kind == "riichi"),"no swap or ready");
         var rng = new Random(21);
         int wins = 0, calls = 0, draws = 0;
+        int eastMatches = 0, halfMatches = 0;
+        var round = Round.First(MatchLength.East);
         for (int n = 0; n < 120; n++)
         {
             var tiles = Enumerable.Range(0,136).Select(i => i/4).ToArray();
+            for (int suit = 0; suit < 3; suit++) tiles[(4+9*suit)*4] = 34+suit;
             rng.Shuffle(tiles);
-            var table = new Table(tiles);
+            var table = new Table(tiles,round);
             while (table.Result == null)
             {
                 var v = table.Observe();
-                Verify(v.Hand.Length + 3*v.Open[v.Seat].Length == (v.From < 0 ? 14 : 13), "size");
+                Verify(v.Hand.Length + 3*v.Open[v.Seat].Length == (v.From < 0 || v.PendingKan != null ? 14 : 13), "size");
                 var used = Enumerable.Range(0,4).SelectMany(seat => table.HandOf(seat)
                     .Concat(table.Open[seat].SelectMany(g => g.Tiles))
                     .Concat(table.Rivers[seat].Where(d => !d.Claimed).Select(d => d.Tile)));
@@ -168,8 +293,27 @@ static class Checks
                 Verify(table.Score != null && table.Transfers[table.Winner] == table.Score.Points, "和了点");
                 wins++;
             }
-            else { Verify(table.Remaining == 0, "draw"); draws++; }
+            else { Verify(table.Remaining == 0 || table.Aborted, "draw"); draws++; }
+            if (table.NextRound is { } next)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    int oldSeat = (next.Player(i)+4-round.Dealer)%4;
+                    Verify(next.Initial[i] == table.Points(oldSeat),"持ち点引継ぎ");
+                }
+                Verify(next.Sticks == table.Pot,"供託引継ぎ");
+                round = next;
+            }
+            else
+            {
+                if (round.Length == MatchLength.East) eastMatches++;
+                else halfMatches++;
+                Verify(table.Pot == 0 && table.Ranking.Distinct().Count() == 4,"終局順位");
+                round = Round.First(round.Length == MatchLength.East ? MatchLength.Half : MatchLength.East);
+            }
         }
+        Verify(eastMatches > 0 && halfMatches > 0,"東風・半荘の完走");
+        Console.WriteLine($"完走　東風戦{eastMatches}回、半荘{halfMatches}回");
         Verify(wins > 0 && calls > 0 && draws > 0, "coverage");
         Console.WriteLine($"OK 120 games: {wins} wins, {draws} draws, {calls} calls requested");
     }

@@ -1,6 +1,6 @@
 # きふわらべ麻雀ベークライト / KifuwarabeMahjongBakelite
 
-C# / .NET 10 の四人麻雀思考エンジンです。[OasisMahjong](https://github.com/muzudho/OasisMahjong) が卓と山を管理します。東一局、各家25,000点持ち。採用役、鳴き、フリテンなどは対局室のREADMEを参照してください。Hand.Evaluate は末尾を和了牌として各分解を採点し、Table が親子の支払い・供託・流局の精算を管理します。カンは未対応です。
+C# / .NET 10 の四人麻雀思考エンジンです。[OasisMahjong](https://github.com/muzudho/OasisMahjong) が卓と山を管理します。東一局・東風戦・半荘、各家25,000点持ち。採用役、鳴き、フリテンなどは対局室のREADMEを参照してください。Hand.Evaluate は末尾を和了牌として各分解を採点し、Table が親子の支払い・供託・流局の精算を管理します。Round が連荘・本場・供託・席順を管理します。
 
 ```powershell
 dotnet run -c Release -- --self-test
@@ -18,6 +18,8 @@ genmove {"seat":0,"hand":[0,1,2,4,5,6,10,11,12,23,24,25,29,29],"open":[[],[],[],
 = {"kind":"tsumo","tile":29}
 ```
 
-牌は0〜8が一〜九萬、9〜17が一〜九筒、18〜26が一〜九索、27〜33が東南西北白發中。discard、riichi、pon、tsumo、ron の tile は対象牌、chi は順子の先頭、pass は -1。標準は和了・立直を優先し、面子と搭子、残りの待ち牌、自分以外のリーチ者の現物を基準に選びます。鳴きは役牌のポンを狙います。RandomOnly では和了を優先して残りを無作為に選択。相手の手牌・山・他席の合法手は渡さない設計です。
+牌は0〜8が一〜九萬、9〜17が一〜九筒、18〜26が一〜九索、27〜33が東南西北白發中。34～36は赤五萬・赤五筒・赤五索。Tile.Base で通常牌に換算します。discard、riichi、pon、tsumo、ron の tile は対象牌、chi は順子の先頭、pass は -1。標準は和了・立直を優先し、面子と搭子、残りの待ち牌、自分以外のリーチ者の現物を基準に選びます。鳴きは役牌のポンを狙います。RandomOnly では和了を優先して残りを無作為に選択。相手の手牌・山・他席の合法手は渡さない設計です。
+
+v0.3.0 では ankan（暗槓、通常の牌種。立直後は自摸牌）、daiminkan（大明槓、捨て牌）、kakan（加槓、加える牌）を追加。Group の kan・concealed・red で槓子・暗槓・赤入りを区別します。View の indicators は全公開ドラ表示牌、pendingKan は槍槓応答時の種別、roundWind は東=0・南=1、honba は本場、points は現在の東南西北順、sticks は供託点です。赤牌とカンを扱える同版の対局室を使用してください。
 
 MIT License.

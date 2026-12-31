@@ -2,21 +2,36 @@ namespace Bakelite;
 
 public static class Tile
 {
-    public static string Name(int t) => t >= 27 ? "東南西北白發中"[t - 27].ToString() : $"{t % 9 + 1}{"萬筒索"[t / 9]}";
+    // 34～36 は赤五萬・赤五筒・赤五索。面子・待ちの比較時だけ通常牌へ戻す。
+    public static int Base(int t) => t >= 34 ? 4 + 9*(t-34) : t;
+    public static string Name(int t) => t >= 34 ? "赤" + Name(Base(t)) : t >= 27 ? "東南西北白發中"[t - 27].ToString() : $"{t % 9 + 1}{"萬筒索"[t / 9]}";
     public static bool Outside(int t) => t >= 27 || t % 9 is 0 or 8;
     public static int Next(int t) => t < 27 ? t / 9 * 9 + (t + 1) % 9 :
         t < 31 ? 27 + (t - 26) % 4 : 31 + (t - 30) % 3;
     public static int[] Count(IEnumerable<int> tiles)
     {
         var counts = new int[34];
-        foreach (int tile in tiles) counts[tile]++;
+        foreach (int tile in tiles) counts[Base(tile)]++;
         return counts;
     }
 }
 
-public record Group(int Start, bool Triplet)
+public record Group(int Start, bool Triplet, bool Kan = false, bool Concealed = false, bool Red = false)
 {
-    public int[] Tiles => Triplet ? [Start, Start, Start] : [Start, Start + 1, Start + 2];
+    public int[] Tiles
+    {
+        get
+        {
+            int[] tiles = Kan ? [Start,Start,Start,Start] : Triplet ? [Start,Start,Start] : [Start,Start+1,Start+2];
+            if (Red)
+            {
+                int five = Array.FindIndex(tiles,t => t < 27 && t % 9 == 4);
+                tiles[five] = 34 + Start / 9;
+            }
+            return tiles;
+        }
+    }
+
     public bool Includes(int t) => Triplet ? t == Start : t >= Start && t <= Start + 2;
 }
 
@@ -35,6 +50,28 @@ public static partial class Hand
             counts[i]--;
         }
         return result.ToArray();
+    }
+
+    // 立直後は待ちが一致し、どの和了形でも元の３枚が独立した暗刻のときだけ認める。
+    internal static bool CanQuad(int[] hand, int open)
+    {
+        int tile = Tile.Base(hand[^1]);
+        var before = hand[..^1].Select(Tile.Base).ToArray();
+        if (before.Count(t => t == tile) != 3) return false;
+        var waits = Waits(before,open);
+        if (waits.Length == 0 || !waits.SequenceEqual(Waits(before.Where(t => t != tile).ToArray(),open+1))) return false;
+        foreach (int win in waits)
+        {
+            var counts = Tile.Count(before.Append(win));
+            for (int pair = 0; pair < 34; pair++)
+            {
+                if (counts[pair] < 2) continue;
+                counts[pair] -= 2;
+                if (Decompose(counts,[]).Any(sets => !sets.Any(g => g.Triplet && g.Start == tile))) return false;
+                counts[pair] += 2;
+            }
+        }
+        return true;
     }
 
     static bool Orphans(int[] c) => Enumerable.Range(0,34).All(i => Tile.Outside(i) == (c[i] > 0));
