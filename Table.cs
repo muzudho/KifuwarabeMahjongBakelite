@@ -16,6 +16,9 @@ public sealed partial class Table
     int cursor, end = 122;
     public Round Round { get; }
     public Round? NextRound { get; private set; }
+    public MatchEndReason? EndReason { get; private set; }
+    public Standing[]? FinalStandings => Result != null && NextRound == null && Round.Length != MatchLength.Single
+        ? Round.Settle(Enumerable.Range(0,4).Select(Points).ToArray()) : null;
     public int[] Ranking => Round.Ranking(Enumerable.Range(0,4).Select(Points).ToArray());
     public int FinalSticksSeat { get; private set; } = -1;
     readonly List<int>[] hands = [[], [], [], []];
@@ -44,17 +47,20 @@ public sealed partial class Table
 
     // 宣言牌で放銃した場合はリーチ不成立。流局の供託は卓上に残す。
     bool Deposited(int s) => Ready(s) && !(Winner >= 0 && pendingKan == null && From == s && Rivers[s][^1].Ready);
-    public int Pot => Winner >= 0 || FinalSticksSeat >= 0 ? 0 : Deposits;
+    int DepositWinner => Winner >= 0 ? Winner : NagashiWinners.FirstOrDefault(-1);
+    public int Pot => DepositWinner >= 0 || FinalSticksSeat >= 0 ? 0 : Deposits;
     public int Deposits => Round.Sticks + Enumerable.Range(0,4).Count(Deposited) * 1000;
     public int Points(int s) => Round.Initial[s] + Transfers[s] - (Deposited(s) ? 1000 : 0)
-        + (s == Winner || s == FinalSticksSeat ? Deposits : 0);
+        + (s == DepositWinner || s == FinalSticksSeat ? Deposits : 0);
 
     void Finish(string result)
     {
         Result = result;
         Legal = [];
         int[] points = Enumerable.Range(0,4).Select(Points).ToArray();
-        NextRound = Round.Advance(Winner, Tenpai?[0] == true, abort, Pot, points);
+        int advanceWinner = NagashiWinners.Contains(0) ? 0 : DepositWinner;
+        EndReason = Round.EndReason(advanceWinner, Tenpai?[0] == true, abort, points);
+        NextRound = Round.Advance(advanceWinner, Tenpai?[0] == true, abort, Pot, points);
         if (NextRound == null && Round.Length != MatchLength.Single && Pot > 0)
             FinalSticksSeat = Round.Ranking(points)[0];
     }
@@ -75,6 +81,7 @@ public sealed partial class Table
     void SettleDraw()
     {
         Tenpai = Enumerable.Range(0,4).Select(s => Waits(s,hands[s]).Length > 0).ToArray();
+        if (SettleNagashi()) return;
         int count = Tenpai.Count(t => t);
         if (count is 0 or 4) return;
         for (int s = 0; s < 4; s++)
@@ -123,7 +130,7 @@ public sealed partial class Table
         {
             Score = null;
             SettleDraw();
-            Finish("流局");
+            Finish(NagashiWinners.Length > 0 ? "流し満貫" : "流局");
             return;
         }
         passed[seat] = false;
@@ -140,6 +147,8 @@ public sealed partial class Table
         var moves = new List<Move>();
         Score = drew ? Evaluate(seat,true) : null;
         if (Yaku != null) moves.Add(new("tsumo", hand[^1]));
+        if (drew && FirstTurn(seat) && hand.Select(Tile.Base).Where(Tile.Outside).Distinct().Count() >= 9)
+            moves.Add(new("kyuushu"));
         if (drew && CanKan) OfferKans(seat,moves);
         if (Ready(seat))
         {
@@ -164,6 +173,11 @@ public sealed partial class Table
     {
         if (!Legal.Contains(move)) throw new ArgumentException("Illegal move");
         History.Add((Seat, move));
+        if (move.Kind == "kyuushu")
+        {
+            Abort("九種九牌");
+            return;
+        }
         if (move.Kind is "ron" or "tsumo")
         {
             Winner = Seat;
@@ -190,6 +204,7 @@ public sealed partial class Table
                 return;
             }
             ippatsu[Seat] = move.Kind == "riichi";
+            if (move.Kind == "riichi") doubleReady[Seat] = FirstTurn(Seat);
             hands[Seat].Remove(move.Tile);
             Rivers[Seat].Add(new(move.Tile, move.Kind == "riichi"));
             Event = $"{Winds[Seat]}家　{(move.Kind == "riichi" ? "リーチ　" : "")}{Tile.Name(move.Tile)} 切り";
@@ -223,7 +238,7 @@ public sealed partial class Table
                     list.Add(new("ron",Offered));
             }
         }
-        if (pendingKan != null || abort) return;
+        if (pendingKan != null || abort || PendingAbort != null) return;
         if (Remaining == 0 || Ready(s)) return;
         int kind = Tile.Base(Offered);
         var matching = hand.Where(t => Tile.Base(t) == kind).ToArray();
@@ -271,11 +286,10 @@ public sealed partial class Table
         }
         if (abort)
         {
-            Tenpai = new bool[4];
-            Score = null;
-            Finish("四開槓");
+            Abort("四開槓");
             return;
         }
+        if (PendingAbort is { } reason) { Abort(reason); return; }
         if (caller < 0) { Draw((From+1)%4); return; }
         var move = claims[caller]!;
         bool chi = move.Kind == "chi", kan = move.Kind == "daiminkan";
@@ -295,6 +309,7 @@ public sealed partial class Table
         Rivers[From][^1] = Rivers[From][^1] with { Claimed = true };
         Event = $"{Winds[caller]}家　{(chi ? "チー" : kan ? "大明槓" : "ポン")}　{Tile.Name(Offered)}";
         Array.Clear(ippatsu);
+        firstTurnInterrupted = true;
         From = -1;
         if (kan) DrawReplacement(caller);
         else BeginDiscard(caller,false,kind,swap);

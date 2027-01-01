@@ -22,7 +22,7 @@ while (Console.ReadLine() is { } line)
         string result = tokens switch
         {
             ["name"] => "KifuwarabeMahjongBakelite",
-            ["version"] => "0.3.1",
+            ["version"] => "0.4.0",
             ["protocol_version"] => "mahjong-gtp-v1",
             ["known_command", var key] => key == "mahjong-gtp-v1" || commands.Contains(key) ? "true" : "false",
             ["list_commands"] => string.Join('\n', commands),

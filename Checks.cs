@@ -1,6 +1,6 @@
 namespace Bakelite;
 
-static class Checks
+static partial class Checks
 {
     static void Verify(bool ok, string description)
     {
@@ -213,6 +213,8 @@ static class Checks
         CheckRounds();
         CheckKans();
         CheckDraws();
+        CheckAdditionalRules();
+        CheckEndings();
         int[] hand = [0,1,2,3,4,5,10,11,12,22,23,24,27];
         Verify(Hand.Win([..hand,27], [],0,false,true,false) != null, "tsumo");
         Verify(Hand.Win([..hand,27], [],0,false,false,false) == null, "no yaku");
@@ -236,7 +238,7 @@ static class Checks
         Verify(declaration.Deposits == 0 && declaration.Points(0) == 23400, "宣言牌の放銃");
         var dealer = new Table(Wall(hand,south,27));
         dealer.Play(new("tsumo",27));
-        Verify(dealer.Score is { Fu:30, Han:1, ChildPays:500 } && dealer.Points(0) == 26500,"親ツモ精算");
+        Verify(dealer.Score is { Yakuman:1, ChildPays:16000, Yaku:"天和" } && dealer.Points(0) == 73000,"天和の親ツモ精算");
         // 立直成立後に南家が東を切って放銃。親は自分の供託も回収する。
         var sticks = new Table(Wall(hand,[..south[..12],27],32));
         sticks.Play(new("riichi",32));
@@ -266,7 +268,8 @@ static class Checks
         var rng = new Random(21);
         int wins = 0, calls = 0, draws = 0;
         int eastMatches = 0, halfMatches = 0;
-        var round = Round.First(MatchLength.East);
+        var matchRules = new MatchRules(true,true,30000,10,20);
+        var round = Round.First(MatchLength.East,matchRules);
         for (int n = 0; n < 120; n++)
         {
             var tiles = Enumerable.Range(0,136).Select(i => i/4).ToArray();
@@ -311,7 +314,9 @@ static class Checks
                 if (round.Length == MatchLength.East) eastMatches++;
                 else halfMatches++;
                 Verify(table.Pot == 0 && table.Ranking.Distinct().Count() == 4,"終局順位");
-                round = Round.First(round.Length == MatchLength.East ? MatchLength.Half : MatchLength.East);
+                Verify(table.FinalStandings is { Length:4 } final && final.Sum(s => s.Total) == 0 &&
+                    final.Select(s => s.PlayerIndex).Distinct().Count() == 4,"対局完走時の最終精算");
+                round = Round.First(round.Length == MatchLength.East ? MatchLength.Half : MatchLength.East,matchRules);
             }
         }
         Verify(eastMatches > 0 && halfMatches > 0,"東風・半荘の完走");

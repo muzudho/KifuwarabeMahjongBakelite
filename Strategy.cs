@@ -8,6 +8,7 @@ public static class Strategy
             throw new ArgumentException("Invalid view");
         if (v.Legal.FirstOrDefault(m => m.Kind is "ron" or "tsumo") is { } win) return win;
         if (randomOnly) return v.Legal[random.Next(v.Legal.Length)];
+        if (v.Legal.Contains(new Move("kyuushu"))) return new("kyuushu");
         if (v.From >= 0)
         {
             // A very small call policy: open only for a secured value triplet.

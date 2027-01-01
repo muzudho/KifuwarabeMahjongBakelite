@@ -23,3 +23,5 @@ genmove {"seat":0,"hand":[0,1,2,4,5,6,10,11,12,23,24,25,29,29],"open":[[],[],[],
 v0.3.0 では ankan（暗槓、通常の牌種。立直後は自摸牌）、daiminkan（大明槓、捨て牌）、kakan（加槓、加える牌）を追加。Group の kan・concealed・red で槓子・暗槓・赤入りを区別します。View の indicators は全公開ドラ表示牌、pendingKan は槍槓応答時の種別、roundWind は東=0・南=1、honba は本場、points は現在の東南西北順、sticks は供託点です。赤牌とカンを扱える同版の対局室を使用してください。
 
 MIT License.
+
+four-seat-v5では、ダブルリーチ・九蓮宝燈・天和・地和、九種九牌・四風連打・四人リーチ・流し満貫に対応します。九種九牌の合法手は `{"kind":"kyuushu","tile":-1}`。他の合法手も選べる任意の宣言です。標準思考は和了を優先し、その次に九種九牌を選びます。途中流局の理由はTable.AbortReason、流し満貫の成立席はTable.NagashiWinnersです。Round.FirstにMatchRulesを渡して延長・アガリやめ・返し点・ウマを指定でき、Table.EndReasonとFinalStandingsで終了理由と最終成績を取得できます。複数成立時の精算を含む採用ルールは対局室のREADMEを参照してください。

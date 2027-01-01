@@ -22,7 +22,8 @@ public sealed partial class Table
         return Hand.Evaluate(tiles,Open[seat].ToArray(),seat,Ready(seat),draw,Remaining == 0,
             round:Round.Prevailing,honba:Round.Honba,ippatsu:ippatsu[seat],
             rinshan:draw && rinshan,chankan:pendingKan?.Kind == "kakan",
-            indicators:Indicators,ura:Ready(seat) ? Markers(1) : []);
+            indicators:Indicators,ura:Ready(seat) ? Markers(1) : [],
+            doubleReady:doubleReady[seat],firstTurn:draw && FirstTurn(seat));
     }
 
     void OfferKans(int seat, List<Move> moves)
@@ -65,6 +66,7 @@ public sealed partial class Table
     // 嶺上牌を１枚使い、生牌の末尾１枚を王牌に回す。４枚目の嶺上牌も表示牌と重ならない。
     void DrawReplacement(int seat)
     {
+        firstTurnInterrupted = true;
         int tile = wall[wall.Length-1-KanCount];
         end--;
         From = -1;

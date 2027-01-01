@@ -36,7 +36,7 @@ public static partial class Hand
     public static Score? Evaluate(int[] tiles, Group[] open, int seat, bool ready, bool draw, bool last,
         int indicator = -1, int hidden = -1, int round = 0, int honba = 0,
         bool ippatsu = false, bool rinshan = false, bool chankan = false,
-        int[]? indicators = null, int[]? ura = null)
+        int[]? indicators = null, int[]? ura = null, bool doubleReady = false, bool firstTurn = false)
     {
         bool closed = open.All(g => g.Concealed);
         int kans = open.Count(g => g.Kan);
@@ -47,10 +47,17 @@ public static partial class Hand
         int red = physical.Count(t => t >= 34);
         var all = physical.Select(Tile.Base).ToArray();
         if (Tile.Count(all).Any(n => n > 4)) return null;
-        if (open.Length == 0 && Orphans(c)) return Score.Calculate([new("国士無双",0)],0,seat == 0,draw,honba);
-
         var common = new List<Award>();
-        if (ready) common.Add(new("リーチ",1));
+        if (firstTurn && draw && open.Length == 0) common.Add(new(seat == 0 ? "天和" : "地和",0));
+        if (open.Length == 0 && Orphans(c))
+            return Score.Calculate([..common,new("国士無双",0)],0,seat == 0,draw,honba);
+        if (open.Length == 0 && all.All(t => t < 27 && t/9 == all[0]/9))
+        {
+            int start = all[0]/9*9;
+            if (Enumerable.Range(0,9).All(i => c[start+i] >= (i is 0 or 8 ? 3 : 1)))
+                common.Add(new("九蓮宝燈",0));
+        }
+        if (ready) common.Add(new(doubleReady ? "ダブルリーチ" : "リーチ",doubleReady ? 2 : 1));
         if (draw && closed) common.Add(new("門前清自摸和",1));
         if (ippatsu && ready) common.Add(new("一発",1));
         if (draw && rinshan) common.Add(new("嶺上開花",1));
