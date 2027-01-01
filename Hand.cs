@@ -4,6 +4,8 @@ public static class Tile
 {
     // 34～36 は赤五萬・赤五筒・赤五索。面子・待ちの比較時だけ通常牌へ戻す。
     public static int Base(int t) => t >= 34 ? 4 + 9*(t-34) : t;
+    // 種類・数字の順。同じ５は通常牌、赤牌の順。
+    public static int SortKey(int t) => Base(t) * 2 + (t >= 34 ? 1 : 0);
     public static string Name(int t) => t >= 34 ? "赤" + Name(Base(t)) : t >= 27 ? "東南西北白發中"[t - 27].ToString() : $"{t % 9 + 1}{"萬筒索"[t / 9]}";
     public static bool Outside(int t) => t >= 27 || t % 9 is 0 or 8;
     public static int Next(int t) => t < 27 ? t / 9 * 9 + (t + 1) % 9 :

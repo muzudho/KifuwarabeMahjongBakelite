@@ -81,12 +81,12 @@ public sealed partial class Table
             Transfers[s] = Tenpai[s] ? 3000 / count : -3000 / (4 - count);
     }
     public int LastDiscarder { get; private set; } = -1;
-    public int[] HandOf(int seat) => hands[seat].Order().ToArray();
+    public int[] HandOf(int seat) => hands[seat].OrderBy(Tile.SortKey).ToArray();
     public int Winner { get; private set; } = -1;
     public string Event { get; private set; } = "東家から開始";
     public List<(int Seat, Move Action)> History { get; } = [];
     public Move[] Legal { get; private set; } = [];
-    public int[] WinningHand => Winner < 0 ? [] : hands[Winner].Order().ToArray();
+    public int[] WinningHand => Winner < 0 ? [] : hands[Winner].OrderBy(Tile.SortKey).ToArray();
 
     public Table() : this(Round.First(MatchLength.Single)) { }
     public Table(Round round) : this(Shuffle(),round) { }
@@ -127,7 +127,7 @@ public sealed partial class Table
             return;
         }
         passed[seat] = false;
-        hands[seat].Sort();
+        hands[seat].Sort((a, b) => Tile.SortKey(a).CompareTo(Tile.SortKey(b)));
         hands[seat].Add(wall[cursor++]);
         BeginDiscard(seat, true);
     }
@@ -290,7 +290,7 @@ public sealed partial class Table
             red |= copy >= 34;
             hands[caller].Remove(copy);
         }
-        hands[caller].Sort();
+        hands[caller].Sort((a, b) => Tile.SortKey(a).CompareTo(Tile.SortKey(b)));
         Open[caller].Add(group with { Red = red });
         Rivers[From][^1] = Rivers[From][^1] with { Claimed = true };
         Event = $"{Winds[caller]}家　{(chi ? "チー" : kan ? "大明槓" : "ポン")}　{Tile.Name(Offered)}";

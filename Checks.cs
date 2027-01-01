@@ -207,6 +207,8 @@ static class Checks
 
     public static void Run()
     {
+        int[] tileOrder = [..Enumerable.Range(0,5),34,..Enumerable.Range(5,9),35,..Enumerable.Range(14,9),36,..Enumerable.Range(23,11)];
+        Verify(Enumerable.Range(0,37).OrderBy(Tile.SortKey).SequenceEqual(tileOrder), "牌の種類・数字・通常牌・赤牌の順");
         CheckScoring();
         CheckRounds();
         CheckKans();

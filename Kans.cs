@@ -72,7 +72,7 @@ public sealed partial class Table
         passed[seat] = false;
         rinshan = true;
         abort = KanCount == 4 && Open[seat].Count(g => g.Kan) < 4;
-        hands[seat].Sort();
+        hands[seat].Sort((a, b) => Tile.SortKey(a).CompareTo(Tile.SortKey(b)));
         hands[seat].Add(tile);
         BeginDiscard(seat,true);
     }
